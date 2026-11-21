@@ -115,3 +115,13 @@ flowchart LR
     StubLLM -. "implements" .-> LlmPort
     FakeAdapters -. "implements" .-> LlmPort
 ```
+
+---
+
+## Системный анализ, требования и диаграммы (Gate 2)
+
+Подробная документация по архитектуре, требованиям и алгоритмам работы сохранена в папке [`docs/`](docs/):
+- [`docs/01-architecture-vision.md`](docs/01-architecture-vision.md) — Архитектурный вижен, таблица компромиссов, стек и диаграммы C4 Context + Hexagonal Components.
+- [`docs/02-system-requirements.md`](docs/02-system-requirements.md) — Функциональные требования (`FT-01..FT-08`), Нефункциональные требования (`NFT-01..NFT-06`) и `Out of Scope` (включая границы SAST/AppSec).
+- [`docs/03-flows-and-sequences.md`](docs/03-flows-and-sequences.md) — Блок-схема алгоритма работы (Mermaid Flowchart) и Диаграмма последовательности (Mermaid UML Sequence Diagram).
+
