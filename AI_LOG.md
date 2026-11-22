@@ -140,3 +140,31 @@ flowchart LR
 - **Верификация:**
   - Выполнена команда `./gradlew testClasses javadoc` на JDK 24 (`openjdk-24.0.1`) — сборка и генерация Javadoc завершились со статусом `BUILD SUCCESSFUL` (0 ошибок, 0 предупреждений).
 
+---
+
+## Gate 3 — TDD: Тест-дизайн и падающие тесты [RED]
+- **Активная роль:** QA Engineer
+- **Вводные и решения человека:**
+  - Проверить полноту покрытия всех ФТ/НФТ и вывести полную тест-модель («вроде все требования покрыли, перепроверь еще раз и выведи тест-модель»).
+  - Утверждение тест-модели из 28 тест-кейсов (`TC-01..TC-28`) и переход к написанию тестов («ok», «да»).
+  - Замечания на код-ревью тестов и In-Memory Fake адаптеров (см. ниже), после исправления которых получено подтверждение («ok»).
+- **Что сделал агент:**
+  1. Сформировал полную Тест-модель с матрицей трассировки ко всем требованиям (`FT-01..FT-08`, `NFT-01..NFT-06`) и сохранил её в `docs/04-test-model.md`.
+  2. Реализовал потокобезопасные In-Memory Fake адаптеры портов (`FakeGitHubApi`, `FakeLlmClient`) и фабрику тестовых фикстур `TestFixtures` (паттерн Object Mother).
+  3. Написал 7 тестовых классов на JUnit 5 + AssertJ с активным использованием `@ParameterizedTest` (`@MethodSource`, `@ValueSource`):
+     - `ConfigTest` (`TC-01..TC-04`)
+     - `SecretRedactorTest` (`TC-05..TC-08`)
+     - `DiffPreparerTest` (`TC-09..TC-14`)
+     - `PromptBuilderTest` (`TC-15`)
+     - `ReviewParserTest` (`TC-16..TC-18`)
+     - `CommentFormatterTest` (`TC-19`)
+     - `ReviewServiceTest` (`TC-20..TC-28`)
+- **Замечания человека на ревью и внесённые правки:**
+  - *Замечание 1:* «1) почему ты не используешь параметрезированные тесты? 2) FakeGitHubApi в каждом методе проверяешь if (failureToThrow != null) { throw failureToThrow; } Этот будет работать под многопоточкой? есть непотокобезопасные счетки private int createCommentCallCount = 0; private int updateCommentCallCount = 0; createCommentCallCount++; 3) FakeLlmClient те же вопросы» + «if (failureToThrow != null) так и не объяснил».
+  - *Правка 1:* Объяснена проблема видимости памяти (JMM) и гонки Check-Then-Act (TOCTOU) при двойном чтении не-`volatile` поля `failureToThrow` (риск `NullPointerException` при параллельном сбросе). Оба фейка (`FakeGitHubApi`, `FakeLlmClient`) переведены на `AtomicInteger`, `CopyOnWriteArrayList` и `AtomicReference<Supplier<? extends RuntimeException>>` с атомарным чтением в локальную переменную в едином методе `throwIfFailureConfigured()`. Однотипные проверки в `ConfigTest`, `SecretRedactorTest`, `DiffPreparerTest` переведены на `@ParameterizedTest`.
+  - *Замечание 2:* «shouldApplyConfigurationHierarchyFromConfigMapVaultEnvAndCli попробуй сделать тоже параметрезированным или раздели на несколько методов, слишком большой класс. FakeGitHubApi#clearFailure() - не используется. общее замечание по тестам - у тебя в теле теста накидано и генерация данных и проверка. сделай рефакторинг, пусть тесты читаются легче, пусть всякая подготовка будет вне метода описана».
+  - *Правка 2:* Создан класс `TestFixtures` (`src/test/java/dev/pragent/fixture/TestFixtures.java`), куда вынесена вся генерация входных моделей, файлов, патчей и JSON-ответов. Метод `shouldApplyConfigurationHierarchyFromConfigMapVaultEnvAndCli` переведён на `@ParameterizedTest` по уровням иерархии (`ConfigMap`, `Vault`, `Env`, `CLI`). Неиспользуемый метод `FakeGitHubApi#clearFailure()` удалён. Тела тестовых методов сокращены до лаконичных 2–6 строк (`Act` + `Assert`).
+- **Верификация:**
+  - Запущен `./gradlew test --continue` на JDK 24: все тесты компилируются, выполнено **57 тестовых прогонов (`57 tests completed, 57 failed`)** — честная фаза **TDD RED** (падение строго на заглушках `UnsupportedOperationException("TODO: Gate 4")`).
+
+

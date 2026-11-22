@@ -17,6 +17,14 @@ public class SecretRedactor {
     }
 
     /**
+     * Создаёт экземпляр {@link SecretRedactor} с пользовательским набором правил маскирования (Open/Closed Principle, NFT-06).
+     *
+     * @param customRules список декларативных правил маскирования
+     */
+    public SecretRedactor(java.util.List<RedactionRule> customRules) {
+    }
+
+    /**
      * Декларативное правило поиска и маскирования одного типа секрета.
      *
      * @param name        понятное название правила (например, {@code PEM_PRIVATE_KEY}, {@code GITHUB_TOKEN})

@@ -124,4 +124,5 @@ flowchart LR
 - [`docs/01-architecture-vision.md`](docs/01-architecture-vision.md) — Архитектурный вижен, таблица компромиссов, стек и диаграммы C4 Context + Hexagonal Components.
 - [`docs/02-system-requirements.md`](docs/02-system-requirements.md) — Функциональные требования (`FT-01..FT-08`), Нефункциональные требования (`NFT-01..NFT-06`) и `Out of Scope` (включая границы SAST/AppSec).
 - [`docs/03-flows-and-sequences.md`](docs/03-flows-and-sequences.md) — Блок-схема алгоритма работы (Mermaid Flowchart) и Диаграмма последовательности (Mermaid UML Sequence Diagram).
+- [`docs/04-test-model.md`](docs/04-test-model.md) — Тест-модель и матрица трассировки 28 тест-кейсов (57 параметризованных прогонов) к ФТ и НФТ (Gate 3).
 
