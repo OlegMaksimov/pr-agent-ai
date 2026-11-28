@@ -91,7 +91,7 @@ public class SecretRedactor {
     }
 
     /**
-     * Выполняет маскирование всех известных типов секретов во входном тексте
+     * Выполняет маскирование всех известных типов секретов во входном тексте через функциональную свёртку Stream API
      * и возвращает как очищенный текст, так и количество замен.
      *
      * @param input исходный текст (unified diff патч файла или описание Pull Request)
@@ -101,24 +101,11 @@ public class SecretRedactor {
         if (input == null || input.isEmpty()) {
             return new RedactionResult("", 0);
         }
-        String current = input;
-        int totalRedacted = 0;
-
-        for (RedactionRule rule : rules) {
-            Matcher matcher = rule.pattern().matcher(current);
-            StringBuilder sb = new StringBuilder();
-            int matchesForRule = 0;
-            while (matcher.find()) {
-                matchesForRule++;
-                matcher.appendReplacement(sb, rule.replacement());
-            }
-            if (matchesForRule > 0) {
-                matcher.appendTail(sb);
-                current = sb.toString();
-                totalRedacted += matchesForRule;
-            }
-        }
-        return new RedactionResult(current, totalRedacted);
+        return rules.stream().reduce(
+                new RedactionResult(input, 0),
+                SecretRedactor::applySingleRule,
+                (r1, r2) -> new RedactionResult(r2.sanitizedText(), r1.redactedCount() + r2.redactedCount())
+        );
     }
 
     /**
@@ -129,5 +116,22 @@ public class SecretRedactor {
      */
     public String redactText(String input) {
         return redact(input).sanitizedText();
+    }
+
+    /**
+     * Применяет одно декларативное правило маскирования {@link RedactionRule} к текущему промежуточному результату.
+     *
+     * @param current текущий результат маскирования
+     * @param rule    правило регулярного выражения
+     * @return обновлённый {@link RedactionResult} с накопленным счётчиком замен
+     */
+    private static RedactionResult applySingleRule(RedactionResult current, RedactionRule rule) {
+        Matcher matcher = rule.pattern().matcher(current.sanitizedText());
+        int matchesCount = (int) matcher.results().count();
+        if (matchesCount == 0) {
+            return current;
+        }
+        String replaced = rule.pattern().matcher(current.sanitizedText()).replaceAll(rule.replacement());
+        return new RedactionResult(replaced, current.redactedCount() + matchesCount);
     }
 }

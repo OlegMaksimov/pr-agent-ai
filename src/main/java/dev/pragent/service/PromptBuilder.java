@@ -4,6 +4,9 @@ import dev.pragent.domain.PreparedDiff;
 import dev.pragent.domain.Prompt;
 import dev.pragent.domain.PullRequestInfo;
 
+import java.util.Optional;
+import java.util.stream.Collectors;
+
 /**
  * Сервис сборки системного и пользовательского промптов для отправки в LLM (FT-06).
  * <p>
@@ -42,7 +45,7 @@ public class PromptBuilder {
     }
 
     /**
-     * Собирает {@link Prompt} (System + User) на основе метаданных PR и подготовленного диффа.
+     * Собирает {@link Prompt} (System + User) на основе метаданных PR и подготовленного диффа с использованием Stream API.
      *
      * @param prInfo        метаданные Pull Request (номер, заголовок, автор, ветки)
      * @param sanitizedBody описание Pull Request после маскирования секретов
@@ -50,20 +53,34 @@ public class PromptBuilder {
      * @return готовый к отправке в {@link dev.pragent.port.LlmClient} объект {@link Prompt}
      */
     public Prompt build(PullRequestInfo prInfo, String sanitizedBody, PreparedDiff preparedDiff) {
-        StringBuilder user = new StringBuilder();
-        user.append("# Pull Request #").append(prInfo.number()).append(": ").append(prInfo.title()).append("\n");
-        user.append("- Автор: ").append(prInfo.author()).append("\n");
-        user.append("- Ветки: ").append(prInfo.headRef()).append(" -> ").append(prInfo.baseRef()).append("\n");
-        user.append("- Описание PR:\n").append(sanitizedBody == null || sanitizedBody.isBlank() ? "(не указано)" : sanitizedBody).append("\n\n");
+        String description = Optional.ofNullable(sanitizedBody)
+                .filter(b -> !b.isBlank())
+                .orElse("(не указано)");
 
-        user.append("## Изменённые файлы для ревью (").append(preparedDiff.includedFiles().size()).append("):\n\n");
-        for (PreparedDiff.PreparedFile file : preparedDiff.includedFiles()) {
-            user.append("### Файл: `").append(file.filename()).append("` (")
-                    .append(file.status()).append(", +").append(file.additions())
-                    .append(" / -").append(file.deletions()).append(")\n");
-            user.append("```diff\n").append(file.sanitizedPatch()).append("\n```\n\n");
-        }
+        String filesSection = preparedDiff.includedFiles().stream()
+                .map(PromptBuilder::formatFileDiffBlock)
+                .collect(Collectors.joining());
 
-        return new Prompt(SYSTEM_PROMPT, user.toString());
+        String userPrompt = "# Pull Request #" + prInfo.number() + ": " + prInfo.title() + "\n"
+                + "- Автор: " + prInfo.author() + "\n"
+                + "- Ветки: " + prInfo.headRef() + " -> " + prInfo.baseRef() + "\n"
+                + "- Описание PR:\n" + description + "\n\n"
+                + "## Изменённые файлы для ревью (" + preparedDiff.includedFiles().size() + "):\n\n"
+                + filesSection;
+
+        return new Prompt(SYSTEM_PROMPT, userPrompt);
+    }
+
+    /**
+     * Форматирует Markdown-секцию с unified diff патчем одного файла для пользовательского промпта.
+     *
+     * @param file подготовленный файл
+     * @return отформатированный блок файла с диффом
+     */
+    private static String formatFileDiffBlock(PreparedDiff.PreparedFile file) {
+        return "### Файл: `" + file.filename() + "` ("
+                + file.status() + ", +" + file.additions()
+                + " / -" + file.deletions() + ")\n"
+                + "```diff\n" + file.sanitizedPatch() + "\n```\n\n";
     }
 }

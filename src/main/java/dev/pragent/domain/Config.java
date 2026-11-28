@@ -4,9 +4,13 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Properties;
+import java.util.Set;
 
 /**
  * Иммутабельная конфигурация запуска PR Review AI-агента (FT-01, FT-05, NFT-01).
@@ -73,6 +77,9 @@ public record Config(
     /** Альтернативный пресет модели LLM (Gemini 4 Argon). */
     public static final String MODEL_GEMINI_4_ARGON = "gemini-4-argon";
 
+    /** Набор булевых CLI-флагов, не требующих последующего аргумента-значения. */
+    private static final Set<String> BOOLEAN_CLI_FLAGS = Set.of("dry-run", "fail-on-error");
+
     /**
      * Загружает и валидирует конфигурацию из иерархии источников:
      * дефолты -> файл конфигурации (ConfigMap) -> файл секретов (Vault) -> переменные окружения -> аргументы CLI.
@@ -83,7 +90,7 @@ public record Config(
      * @throws IllegalArgumentException если отсутствуют обязательные параметры или значения некорректны
      */
     public static Config load(String[] args, Map<String, String> env) {
-        Map<String, String> safeEnv = env != null ? env : Map.of();
+        Map<String, String> safeEnv = Optional.ofNullable(env).orElseGet(Map::of);
         Map<String, String> cliMap = parseCliArgs(args);
 
         Path configFilePath = resolvePath(cliMap.get("config"), safeEnv.get("PR_AGENT_CONFIG_FILE"));
@@ -218,7 +225,7 @@ public record Config(
                 continue;
             }
             String key = arg.substring(2);
-            if ("dry-run".equals(key) || "fail-on-error".equals(key)) {
+            if (BOOLEAN_CLI_FLAGS.contains(key)) {
                 result.put(key, "true");
             } else if (i + 1 < args.length && args[i + 1] != null && !args[i + 1].startsWith("--")) {
                 result.put(key, args[++i]);
@@ -235,8 +242,9 @@ public record Config(
      * @return объект {@link Path} или {@code null}, если путь не задан
      */
     private static Path resolvePath(String cliValue, String envValue) {
-        String raw = firstNonBlank(cliValue, envValue);
-        return raw != null ? Path.of(raw) : null;
+        return Optional.ofNullable(firstNonBlank(cliValue, envValue))
+                .map(Path::of)
+                .orElse(null);
     }
 
     /**
@@ -263,21 +271,19 @@ public record Config(
     }
 
     /**
-     * Возвращает первое непустое (не {@code null} и не blank) строковое значение из переданного списка по приоритету.
+     * Возвращает первое непустое (не {@code null} и не blank) строковое значение из переданного списка по приоритету через Stream API.
      *
      * @param values значения в порядке убывания приоритета
      * @return первое непустое значение или {@code null}
      */
     private static String firstNonBlank(String... values) {
-        if (values == null) {
-            return null;
-        }
-        for (String value : values) {
-            if (value != null && !value.isBlank()) {
-                return value;
-            }
-        }
-        return null;
+        return Optional.ofNullable(values)
+                .stream()
+                .flatMap(Arrays::stream)
+                .filter(Objects::nonNull)
+                .filter(v -> !v.isBlank())
+                .findFirst()
+                .orElse(null);
     }
 
     /**
@@ -311,10 +317,10 @@ public record Config(
      * @return распарсенное положительное число или {@code defaultValue}
      */
     private static int parsePositiveIntOrDefault(String rawValue, int defaultValue) {
-        if (rawValue == null || rawValue.isBlank()) {
-            return defaultValue;
-        }
-        return parsePositiveInt("limit", rawValue);
+        return Optional.ofNullable(rawValue)
+                .filter(v -> !v.isBlank())
+                .map(v -> parsePositiveInt("limit", v))
+                .orElse(defaultValue);
     }
 
     /**
@@ -324,7 +330,10 @@ public record Config(
      * @return булево значение
      */
     private static boolean parseBoolean(String rawValue) {
-        return rawValue != null && Boolean.parseBoolean(rawValue.trim());
+        return Optional.ofNullable(rawValue)
+                .map(String::trim)
+                .map(Boolean::parseBoolean)
+                .orElse(false);
     }
 
     /**

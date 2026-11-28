@@ -107,11 +107,10 @@ public class DiffPreparer {
      */
     public PreparedDiff prepare(List<PullRequestFile> files, Config config) {
         DiffAccumulator accumulator = new DiffAccumulator(config);
-        List<PullRequestFile> safeFiles = files != null ? files : List.of();
-
-        for (PullRequestFile file : safeFiles) {
-            processSingleFile(file, accumulator);
-        }
+        Optional.ofNullable(files)
+                .orElseGet(List::of)
+                .stream()
+                .forEach(file -> processSingleFile(file, accumulator));
         return accumulator.toPreparedDiff();
     }
 
@@ -141,19 +140,17 @@ public class DiffPreparer {
     }
 
     /**
-     * Прогоняет файл по декларативной цепочке правил классификации {@link #CLASSIFICATION_RULES}.
+     * Прогоняет файл по декларативной цепочке правил классификации {@link #CLASSIFICATION_RULES} через Stream API.
      *
      * @param file           проверяемый файл
      * @param normalizedPath нормализованный путь к файлу с прямыми слэшами
      * @return причина пропуска {@link PreparedDiff.SkipReason} или {@link Optional#empty()}, если файл подлежит ревью
      */
     private static Optional<PreparedDiff.SkipReason> classifyFileSkipReason(PullRequestFile file, String normalizedPath) {
-        for (FileClassificationRule rule : CLASSIFICATION_RULES) {
-            if (rule.matcher().test(file, normalizedPath)) {
-                return Optional.of(rule.reason());
-            }
-        }
-        return Optional.empty();
+        return CLASSIFICATION_RULES.stream()
+                .filter(rule -> rule.matcher().test(file, normalizedPath))
+                .map(FileClassificationRule::reason)
+                .findFirst();
     }
 
     /**

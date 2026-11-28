@@ -8,6 +8,8 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
+import java.util.stream.Stream;
 
 /**
  * Устойчивый парсер ответа от LLM и агрегатор замечаний (FT-07).
@@ -64,7 +66,7 @@ public class ReviewParser {
     }
 
     /**
-     * Парсит ответ от LLM и объединяет его замечания с локальными замечаниями
+     * Парсит ответ от LLM и объединяет его замечания с локальными замечаниями через {@link Stream#concat}
      * (например, по забытым в {@code .gitignore} файлам или превышению размера PR),
      * при необходимости повышая итоговый {@link ReviewResult.Verdict}.
      *
@@ -74,16 +76,18 @@ public class ReviewParser {
      */
     public ReviewResult parseAndMerge(String rawLlmResponse, List<ReviewResult.Finding> localFindings) {
         ReviewResult llmResult = parse(rawLlmResponse);
-        if (localFindings == null || localFindings.isEmpty()) {
+        List<ReviewResult.Finding> safeLocal = Optional.ofNullable(localFindings).orElseGet(List::of);
+        if (safeLocal.isEmpty()) {
             return llmResult;
         }
 
-        List<ReviewResult.Finding> mergedFindings = new ArrayList<>(localFindings.size() + llmResult.findings().size());
-        mergedFindings.addAll(localFindings);
-        mergedFindings.addAll(llmResult.findings());
+        List<ReviewResult.Finding> mergedFindings = Stream.concat(
+                safeLocal.stream(),
+                llmResult.findings().stream()
+        ).toList();
 
         ReviewResult.Verdict mergedVerdict = escalateVerdictIfNeeded(llmResult.verdict(), mergedFindings);
-        return new ReviewResult(llmResult.summary(), mergedVerdict, List.copyOf(mergedFindings));
+        return new ReviewResult(llmResult.summary(), mergedVerdict, mergedFindings);
     }
 
     /**
@@ -95,7 +99,7 @@ public class ReviewParser {
      * @return сформированный {@link ReviewResult} без вызова внешней LLM
      */
     public ReviewResult fromLocalFindingsOnly(List<ReviewResult.Finding> localFindings) {
-        List<ReviewResult.Finding> safeFindings = localFindings != null ? List.copyOf(localFindings) : List.of();
+        List<ReviewResult.Finding> safeFindings = Optional.ofNullable(localFindings).map(List::copyOf).orElseGet(List::of);
         ReviewResult.Verdict verdict = escalateVerdictIfNeeded(ReviewResult.Verdict.COMMENT, safeFindings);
         String summary = "Обнаружены замечания к структуре Pull Request и составу файлов (артефакты сборки / размер PR).";
         return new ReviewResult(summary, verdict, safeFindings);

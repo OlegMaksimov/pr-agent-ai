@@ -191,5 +191,32 @@ flowchart LR
 - **Верификация:**
   - Запущен `./gradlew test javadoc` на JDK 24: **57 из 57 тестов прошли успешно (`BUILD SUCCESSFUL`, фаза GREEN)**, генерация Javadoc выполнена без ошибок и предупреждений.
 
+---
+
+## Gate 5 — Инфраструктурные адаптеры, CLI и упаковка
+- **Активная роль:** Senior Java Engineer
+- **Вводные и решения человека:**
+  - Разрешение на переход к реализации инфраструктурного слоя («давай»).
+  - Замечания на код-ревью по использованию Stream API и балансу читаемости (см. ниже), после исправления которых получено подтверждение («ok»).
+- **Что сделал агент:**
+  1. Реализовал HTTP-адаптеры на стандартном `java.net.http.HttpClient` JDK 24 и офлайн-стратегию:
+     - `HttpGitHubApi` (`dev.pragent.adapter.github`) — клиент к GitHub REST API v3 с таймаутами `10s / 30s` (`NFT-04`).
+     - `OpenAiCompatibleLlmClient` (`dev.pragent.adapter.llm`) — клиент к `/v1/chat/completions` с автоматическим Retry (до 2 повторов с паузой) на `HTTP 429, 500, 502, 503, 504` (`NFT-03`) и таймаутом `60s` (`NFT-04`).
+     - `StubLlmClient` (`dev.pragent.adapter.llm`) — декларативный эвристический анализатор (`HEURISTIC_RULES`) для режима `--dry-run` без внешнего ключа LLM.
+     - `Main` (`dev.pragent`) — входной CLI-адаптер с выбором стратегии `LlmClient`, поддержкой сохранения Markdown-отчёта в `--output` файл и соблюдением политики `Fail-Open`.
+  2. Написал интеграционные тесты на встроенном `com.sun.net.httpserver.HttpServer`:
+     - `HttpGitHubApiTest`
+     - `LlmAdaptersTest` (проверка Retry `429 -> 503 -> 200`, исчерпания попыток и `StubLlmClient`)
+     - `MainCliTest` (сквозной запуск CLI в `--dry-run` с генерацией файла отчёта и проверка кодов возврата).
+  3. Собрал исполняемый архив `build/libs/pr-review-agent-1.0.0-all.jar` (`./gradlew fatJar`).
+- **Замечания человека на ревью и внесённые правки:**
+  - *Замечание 1:* «просмотрел, давай перепишем весь код с использованием StreamApi».
+  - *Правка 1:* Агрегация, фильтрация и трансформация коллекций в `Config`, `SecretRedactor`, `DiffPreparer`, `PromptBuilder`, `ReviewParser`, `CommentFormatter`, `HttpGitHubApi`, `StubLlmClient` переведены на Java Stream API (`Stream.reduce`, `Collectors.joining`, `Stream.concat`, `StreamSupport.stream`, `anyMatch`, `findFirst`).
+  - *Замечание 2:* «Config#parseCliArgs, Config#extractCliEntry, DiffPreparer#processSingleFile, ReviewParser#parse усложнил чтение, можно вернуть обратно к for или перепиши».
+  - *Правка 2:* В соответствии с принципом KISS в `Config#parseCliArgs`, `DiffPreparer#processSingleFile` и `ReviewParser#parse` (и `parseEnum`) возвращены линейные и легко читаемые конструкции (`for` и плоские guard-clauses `if (..isPresent()) return;`), а Stream API оставлен там, где он делает код чище и декларативнее.
+- **Верификация:**
+  - Запущен `./gradlew test javadoc fatJar` на JDK 24: **65 из 65 тестов прошли успешно (`BUILD SUCCESSFUL`)**, `javadoc` без предупреждений, собран `build/libs/pr-review-agent-1.0.0-all.jar`.
+
+
 
 
