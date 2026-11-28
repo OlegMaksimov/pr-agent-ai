@@ -1,5 +1,7 @@
 package dev.pragent.service;
 
+import java.util.List;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -10,10 +12,54 @@ import java.util.regex.Pattern;
  */
 public class SecretRedactor {
 
+    /** Маркер замены секретов по умолчанию. */
+    public static final String REDACTED_MARKER = "[REDACTED]";
+
+    private static final List<RedactionRule> DEFAULT_RULES = List.of(
+            new RedactionRule(
+                    "PEM_PRIVATE_KEY",
+                    Pattern.compile("-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"),
+                    REDACTED_MARKER
+            ),
+            new RedactionRule(
+                    "GITHUB_CLASSIC_TOKEN",
+                    Pattern.compile("\\bgh[pousr]_[A-Za-z0-9_]{20,}\\b"),
+                    REDACTED_MARKER
+            ),
+            new RedactionRule(
+                    "GITHUB_FINE_GRAINED_PAT",
+                    Pattern.compile("\\bgithub_pat_[A-Za-z0-9_]{20,}\\b"),
+                    REDACTED_MARKER
+            ),
+            new RedactionRule(
+                    "OPENAI_API_KEY",
+                    Pattern.compile("\\bsk-[A-Za-z0-9_-]{16,}\\b"),
+                    REDACTED_MARKER
+            ),
+            new RedactionRule(
+                    "AWS_ACCESS_KEY_ID",
+                    Pattern.compile("\\bAKIA[0-9A-Z]{16}\\b"),
+                    REDACTED_MARKER
+            ),
+            new RedactionRule(
+                    "BEARER_AUTH_HEADER",
+                    Pattern.compile("(?i)\\bBearer\\s+[A-Za-z0-9._~+/=-]{10,}"),
+                    "Bearer " + REDACTED_MARKER
+            ),
+            new RedactionRule(
+                    "SECRET_ASSIGNMENT",
+                    Pattern.compile("(?i)\\b(password|passwd|secret|api_key|apikey|access_token|auth_token|private_key|vault_token)(\\s*[:=]\\s*)([\"'])([^\"'\\r\\n]{4,})\\3"),
+                    "$1$2$3" + REDACTED_MARKER + "$3"
+            )
+    );
+
+    private final List<RedactionRule> rules;
+
     /**
      * Создаёт экземпляр {@link SecretRedactor} с набором правил маскирования по умолчанию.
      */
     public SecretRedactor() {
+        this(DEFAULT_RULES);
     }
 
     /**
@@ -21,7 +67,8 @@ public class SecretRedactor {
      *
      * @param customRules список декларативных правил маскирования
      */
-    public SecretRedactor(java.util.List<RedactionRule> customRules) {
+    public SecretRedactor(List<RedactionRule> customRules) {
+        this.rules = customRules != null ? List.copyOf(customRules) : DEFAULT_RULES;
     }
 
     /**
@@ -51,7 +98,27 @@ public class SecretRedactor {
      * @return результат {@link RedactionResult} с замаскированным текстом и числом найденных секретов
      */
     public RedactionResult redact(String input) {
-        throw new UnsupportedOperationException("TODO: Gate 4");
+        if (input == null || input.isEmpty()) {
+            return new RedactionResult("", 0);
+        }
+        String current = input;
+        int totalRedacted = 0;
+
+        for (RedactionRule rule : rules) {
+            Matcher matcher = rule.pattern().matcher(current);
+            StringBuilder sb = new StringBuilder();
+            int matchesForRule = 0;
+            while (matcher.find()) {
+                matchesForRule++;
+                matcher.appendReplacement(sb, rule.replacement());
+            }
+            if (matchesForRule > 0) {
+                matcher.appendTail(sb);
+                current = sb.toString();
+                totalRedacted += matchesForRule;
+            }
+        }
+        return new RedactionResult(current, totalRedacted);
     }
 
     /**
@@ -61,6 +128,6 @@ public class SecretRedactor {
      * @return строка, в которой все секреты заменены на {@code [REDACTED]}
      */
     public String redactText(String input) {
-        throw new UnsupportedOperationException("TODO: Gate 4");
+        return redact(input).sanitizedText();
     }
 }

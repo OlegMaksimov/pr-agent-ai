@@ -167,4 +167,29 @@ flowchart LR
 - **Верификация:**
   - Запущен `./gradlew test --continue` на JDK 24: все тесты компилируются, выполнено **57 тестовых прогонов (`57 tests completed, 57 failed`)** — честная фаза **TDD RED** (падение строго на заглушках `UnsupportedOperationException("TODO: Gate 4")`).
 
+---
+
+## Gate 4 — TDD: Реализация ядра до зелёных тестов [GREEN & REFACTOR]
+- **Активная роль:** Senior Java Engineer
+- **Вводные и решения человека:**
+  - Разрешение на переход к реализации доменного ядра («давай»).
+  - Замечания на код-ревью по декомпозиции `DiffPreparer#prepare` и покрытию приватных методов Javadoc-комментариями (см. ниже), после исправления которых получено подтверждение («ok»).
+- **Что сделал агент:**
+  1. Реализовал все 7 классов доменного ядра для перевода 57 тестов из фазы RED в фазу **GREEN**:
+     - `Config` — загрузка и валидация конфигурации из иерархии `Defaults -> ConfigMap/File (--config) -> Vault Secrets (--secrets-file) -> Env -> CLI`.
+     - `SecretRedactor` — декларативный список правил маскирования PEM-ключей, токенов GitHub/OpenAI/AWS, заголовков `Bearer` и присваиваний `password/secret/api_key/vault_token` с поддержкой кастомных правил (Open/Closed).
+     - `DiffPreparer` — декларативная классификация файлов (`CLASSIFICATION_RULES`), генерация локальных замечаний `MAJOR / MAINTAINABILITY` на `.gitignore`-шум (`build/`, `target/`, `dist/`, `node_modules/`, `.idea/`, `*.jar`, `*.class`, `*.log`), фильтрация удалённых/бинарных/lock-файлов, `@Generated`-мапперов и тривиальных `DTO/POJO` (с сохранением `DTO/POJO`, содержащих логические аннотации `@Valid`, `@NotNull`, `@JsonProperty`, `@Entity`, `@Transactional`), контроль бюджетов (`maxFiles`, `maxPatchCharsPerFile`, `maxTotalDiffChars`).
+     - `PromptBuilder` — сборка `System Prompt` (роль Senior Backend & AppSec Engineer, строгая JSON-схема) и `User Prompt`.
+     - `ReviewParser` — устойчивое извлечение JSON из обёрток ```` ```json ```` и текста, слияние с локальными замечаниями (`parseAndMerge`, `fromLocalFindingsOnly`) и эскалация вердикта до `REQUEST_CHANGES` при наличии `CRITICAL`/`MAJOR` проблем.
+     - `CommentFormatter` — генерация единого сводного Markdown-отчёта со скрытым маркером `<!-- ai-pr-review-agent -->`, сортировкой замечаний по критичности и блоком статистики `<details>`.
+     - `ReviewService` — полная оркестрация пайплайна, идемпотентный Upsert комментария (`POST`/`PATCH`), поддержка `--dry-run` и политики **Fail-Open** (`RunStatus.FAILED`).
+- **Замечания человека на ревью и внесённые правки:**
+  - *Замечание 1:* «DiffPreparer#prepare метод слишком большой. Давай вынесем проверки в цикле ( напр 110-113 строчки) в отдельные приватные методы».
+  - *Правка 1:* Проведён рефакторинг `DiffPreparer`: цепочка проверок вынесена в декларативный список `CLASSIFICATION_RULES` (`FileClassificationRule`) и метод `classifyFileSkipReason`, состояние обхода инкапсулировано во внутренний класс `DiffAccumulator`, а сам метод `prepare` сокращён до 8 строк с вызовом `processSingleFile`.
+  - *Замечание 2:* «добавь jvadoc для приватных метод во всех классах».
+  - *Правка 2:* Добавлены подробные Javadoc-комментарии ко всем приватным методам и внутренним классам/записям в `Config`, `DiffPreparer`, `ReviewParser`, `CommentFormatter` и `ReviewService`.
+- **Верификация:**
+  - Запущен `./gradlew test javadoc` на JDK 24: **57 из 57 тестов прошли успешно (`BUILD SUCCESSFUL`, фаза GREEN)**, генерация Javadoc выполнена без ошибок и предупреждений.
+
+
 

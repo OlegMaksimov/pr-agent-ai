@@ -1,7 +1,12 @@
 package dev.pragent.domain;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.Map;
+import java.util.Properties;
 
 /**
  * Иммутабельная конфигурация запуска PR Review AI-агента (FT-01, FT-05, NFT-01).
@@ -75,9 +80,251 @@ public record Config(
      * @param args аргументы командной строки
      * @param env  карта переменных окружения
      * @return валидированный экземпляр {@link Config}
+     * @throws IllegalArgumentException если отсутствуют обязательные параметры или значения некорректны
      */
     public static Config load(String[] args, Map<String, String> env) {
-        throw new UnsupportedOperationException("TODO: Gate 4");
+        Map<String, String> safeEnv = env != null ? env : Map.of();
+        Map<String, String> cliMap = parseCliArgs(args);
+
+        Path configFilePath = resolvePath(cliMap.get("config"), safeEnv.get("PR_AGENT_CONFIG_FILE"));
+        Path secretsFilePath = resolvePath(cliMap.get("secrets-file"), safeEnv.get("PR_AGENT_SECRETS_FILE"));
+        Path outputFilePath = resolvePath(cliMap.get("output"), safeEnv.get("PR_AGENT_OUTPUT_FILE"));
+
+        Properties configProps = loadPropertiesFile(configFilePath);
+        Properties secretProps = loadPropertiesFile(secretsFilePath);
+
+        String repo = firstNonBlank(
+                cliMap.get("repo"),
+                safeEnv.get("GITHUB_REPOSITORY"),
+                safeEnv.get("PR_REPO"),
+                secretProps.getProperty("repo"),
+                configProps.getProperty("repo")
+        );
+
+        String prRaw = firstNonBlank(
+                cliMap.get("pr"),
+                safeEnv.get("PR_NUMBER"),
+                safeEnv.get("GITHUB_PR_NUMBER"),
+                secretProps.getProperty("pr.number"),
+                configProps.getProperty("pr.number")
+        );
+
+        int prNumber = parsePositiveInt("prNumber", prRaw);
+        if (repo == null || repo.isBlank() || !repo.contains("/")) {
+            throw new IllegalArgumentException("Параметр 'repo' обязателен и должен иметь формат 'owner/name'");
+        }
+
+        String githubApiUrl = firstNonBlank(
+                cliMap.get("github-api-url"),
+                safeEnv.get("GITHUB_API_URL"),
+                configProps.getProperty("github.api.url"),
+                DEFAULT_GITHUB_API_URL
+        );
+
+        String githubToken = firstNonBlank(
+                cliMap.get("github-token"),
+                safeEnv.get("GITHUB_TOKEN"),
+                secretProps.getProperty("github.token"),
+                configProps.getProperty("github.token"),
+                ""
+        );
+
+        String llmApiUrl = firstNonBlank(
+                cliMap.get("llm-api-url"),
+                safeEnv.get("LLM_API_URL"),
+                configProps.getProperty("llm.api.url"),
+                DEFAULT_LLM_API_URL
+        );
+
+        String llmApiKey = firstNonBlank(
+                cliMap.get("llm-api-key"),
+                safeEnv.get("LLM_API_KEY"),
+                secretProps.getProperty("llm.api.key"),
+                configProps.getProperty("llm.api.key"),
+                ""
+        );
+
+        String llmModel = firstNonBlank(
+                cliMap.get("llm-model"),
+                safeEnv.get("LLM_MODEL"),
+                configProps.getProperty("llm.model"),
+                DEFAULT_LLM_MODEL
+        );
+
+        int maxFiles = parsePositiveIntOrDefault(
+                firstNonBlank(cliMap.get("max-files"), safeEnv.get("MAX_FILES"), configProps.getProperty("max.files")),
+                DEFAULT_MAX_FILES
+        );
+
+        int maxPatchChars = parsePositiveIntOrDefault(
+                firstNonBlank(
+                        cliMap.get("max-patch-chars"),
+                        safeEnv.get("MAX_PATCH_CHARS_PER_FILE"),
+                        configProps.getProperty("max.patch.chars.per.file")
+                ),
+                DEFAULT_MAX_PATCH_CHARS_PER_FILE
+        );
+
+        int maxTotalChars = parsePositiveIntOrDefault(
+                firstNonBlank(
+                        cliMap.get("max-total-chars"),
+                        safeEnv.get("MAX_TOTAL_DIFF_CHARS"),
+                        configProps.getProperty("max.total.diff.chars")
+                ),
+                DEFAULT_MAX_TOTAL_DIFF_CHARS
+        );
+
+        boolean dryRun = parseBoolean(
+                firstNonBlank(cliMap.get("dry-run"), safeEnv.get("DRY_RUN"), configProps.getProperty("dry.run"))
+        );
+
+        boolean failOnError = parseBoolean(
+                firstNonBlank(cliMap.get("fail-on-error"), safeEnv.get("FAIL_ON_ERROR"), configProps.getProperty("fail.on.error"))
+        );
+
+        return new Config(
+                repo.trim(),
+                prNumber,
+                githubApiUrl.trim(),
+                githubToken,
+                llmApiUrl.trim(),
+                llmApiKey,
+                llmModel.trim(),
+                maxFiles,
+                maxPatchChars,
+                maxTotalChars,
+                dryRun,
+                failOnError,
+                configFilePath,
+                secretsFilePath,
+                outputFilePath
+        );
+    }
+
+    /**
+     * Разбирает массив аргументов командной строки вида {@code --key value} и булевых флагов ({@code --dry-run}, {@code --fail-on-error}).
+     *
+     * @param args массив аргументов CLI
+     * @return карта распознанных ключей и значений
+     */
+    private static Map<String, String> parseCliArgs(String[] args) {
+        Map<String, String> result = new HashMap<>();
+        if (args == null) {
+            return result;
+        }
+        for (int i = 0; i < args.length; i++) {
+            String arg = args[i];
+            if (arg == null || !arg.startsWith("--")) {
+                continue;
+            }
+            String key = arg.substring(2);
+            if ("dry-run".equals(key) || "fail-on-error".equals(key)) {
+                result.put(key, "true");
+            } else if (i + 1 < args.length && args[i + 1] != null && !args[i + 1].startsWith("--")) {
+                result.put(key, args[++i]);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Определяет файловый путь из аргумента CLI или переменной окружения.
+     *
+     * @param cliValue значение пути из CLI
+     * @param envValue значение пути из переменной окружения
+     * @return объект {@link Path} или {@code null}, если путь не задан
+     */
+    private static Path resolvePath(String cliValue, String envValue) {
+        String raw = firstNonBlank(cliValue, envValue);
+        return raw != null ? Path.of(raw) : null;
+    }
+
+    /**
+     * Загружает {@link Properties} из внешнего файла конфигурации (ConfigMap) или файла секретов (Vault).
+     *
+     * @param path путь к {@code .properties}-файлу (может быть {@code null})
+     * @return загруженные свойства (пустые, если {@code path == null})
+     * @throws IllegalArgumentException если указанный файл не существует или недоступен для чтения
+     */
+    private static Properties loadPropertiesFile(Path path) {
+        Properties props = new Properties();
+        if (path == null) {
+            return props;
+        }
+        if (!Files.exists(path)) {
+            throw new IllegalArgumentException("Файл конфигурации/секретов не найден: " + path);
+        }
+        try (InputStream in = Files.newInputStream(path)) {
+            props.load(in);
+            return props;
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Не удалось прочитать файл: " + path, e);
+        }
+    }
+
+    /**
+     * Возвращает первое непустое (не {@code null} и не blank) строковое значение из переданного списка по приоритету.
+     *
+     * @param values значения в порядке убывания приоритета
+     * @return первое непустое значение или {@code null}
+     */
+    private static String firstNonBlank(String... values) {
+        if (values == null) {
+            return null;
+        }
+        for (String value : values) {
+            if (value != null && !value.isBlank()) {
+                return value;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Парсит и проверяет обязательный положительный целочисленный параметр ({@code > 0}).
+     *
+     * @param fieldName имя поля для информативного сообщения об ошибке
+     * @param rawValue  строковое представление числа
+     * @return положительное целое число
+     * @throws IllegalArgumentException если строка пуста, не является числом или {@code <= 0}
+     */
+    private static int parsePositiveInt(String fieldName, String rawValue) {
+        if (rawValue == null || rawValue.isBlank()) {
+            throw new IllegalArgumentException("Обязательный числовой параметр '" + fieldName + "' не задан");
+        }
+        try {
+            int parsed = Integer.parseInt(rawValue.trim());
+            if (parsed <= 0) {
+                throw new IllegalArgumentException("Параметр '" + fieldName + "' должен быть положительным числом: " + parsed);
+            }
+            return parsed;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Параметр '" + fieldName + "' имеет неверный числовой формат: " + rawValue, e);
+        }
+    }
+
+    /**
+     * Парсит положительное целое число или возвращает значение по умолчанию, если строка не задана.
+     *
+     * @param rawValue     строковое значение параметра
+     * @param defaultValue значение по умолчанию
+     * @return распарсенное положительное число или {@code defaultValue}
+     */
+    private static int parsePositiveIntOrDefault(String rawValue, int defaultValue) {
+        if (rawValue == null || rawValue.isBlank()) {
+            return defaultValue;
+        }
+        return parsePositiveInt("limit", rawValue);
+    }
+
+    /**
+     * Парсит булев флаг из строки ({@code "true"} -> {@code true}, иначе {@code false}).
+     *
+     * @param rawValue строковое представление флага
+     * @return булево значение
+     */
+    private static boolean parseBoolean(String rawValue) {
+        return rawValue != null && Boolean.parseBoolean(rawValue.trim());
     }
 
     /**
