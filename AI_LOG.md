@@ -217,6 +217,34 @@ flowchart LR
 - **Верификация:**
   - Запущен `./gradlew test javadoc fatJar` на JDK 24: **65 из 65 тестов прошли успешно (`BUILD SUCCESSFUL`)**, `javadoc` без предупреждений, собран `build/libs/pr-review-agent-1.0.0-all.jar`.
 
+---
+
+## Gate 6 — E2E проверка (Dry-Run), CI/CD и финализация
+- **Активная роль:** T-Shape Engineer
+- **Вводные и решения человека:**
+  - Подтверждение перехода к финальному гейту («да»).
+- **Что сделал агент:**
+  1. Запустил собранный `build/libs/pr-review-agent-1.0.0-all.jar` в режиме `--dry-run` на реальных публичных PR из GitHub (`junit-team/junit5#4000` и `octocat/Hello-World#6`) через реальный GitHub REST API (`https://api.github.com`) и сохранил сгенерированные Markdown-комментарии в `demo/dry-run-junit5-pr4000.md` и `demo/dry-run-review-sample.md`.
+  2. Добавил файл конфигурации `config/pr-agent.properties` (шаблон ConfigMap) и GitHub Actions workflow `.github/workflows/ai-review.yml` с минимальными правами (`contents: read`, `pull-requests: write`).
+  3. Финализировал `README.md` (инструкция быстрого старта, описание иерархии конфигурации ConfigMap/Vault/Env/CLI, ссылки на `docs/` и `demo/`) и `AI_LOG.md`.
+- **Замечания человека на ревью и внесённые правки:**
+  - *Замечание 1:* «config/pr-agent.properties поправь кодировку, не читаются русские символы».
+  - *Правка 1:* В `config/pr-agent.properties` комментарии переведены на чистый ASCII (английский язык) для корректного отображения в IntelliJ IDEA (где `.properties` по умолчанию открываются в ISO-8859-1), а в `Config#loadPropertiesFile` чтение переведено на `Files.newBufferedReader(path, StandardCharsets.UTF_8)`.
+  - *Замечание 2:* «напиши для меня боевую конфигурацию, которая будет использовать данные из моего тарифа opencode».
+  - *Правка 2:* Проверен активный провайдер `opencode-go` и настроены `config/pr-agent.properties`, `Config.DEFAULT_LLM_API_URL` (`https://opencode.ai/zen/go/v1/chat/completions`), модель `claude-haiku-5-5` и шаблон секретов `config/vault-secrets.example.properties`.
+  - *Замечание 3:* Боевой запуск на `https://github.com/OlegMaksimov/pr-review-sandbox/pull/1` выявил: 1) разбиение `-Dfile.encoding=UTF-8` в PowerShell без кавычек; 2) требование заголовка `x-opencode-session` шлюзом OpenCode Go (`HTTP 400 MissingSessionID`); 3) кодировку консоли Windows (`cp866`).
+  - *Правка 3:* В `OpenAiCompatibleLlmClient` добавлена передача заголовка `x-opencode-session` (из `OPENCODE_SESSION_ID` или автогенерация `ses_<UUID>`), а в `Main` настроено автоопределение кодировки консоли `System.console().charset()`.
+  - *Замечание 4:* «отлично. накидай в readme примеры запусков из cmd\PowerShell как ты мне предлагал».
+  - *Правка 4:* В `README.md` добавлены готовые блоки команд запуска для **PowerShell** и **CMD**.
+  - *Замечание 5:* «1) В блоке «Быстрый старт» сделать основной командой универсальный запуск (./gradlew test javadoc fatJar и java -jar build/libs/pr-review-agent-1.0.0-all.jar ...), а примеры с явным путём к java.exe для Windows PowerShell/CMD убрать под спойлер <details><summary>Примеры запуска на Windows (PowerShell / CMD)</summary>...</details> или заменить на универсальный $env:JAVA_HOME\bin\java.exe 2) В DiffPreparer#isTrivialDtoOrPojo (строка 235) регулярка LOGIC_EXPANDING_ANNOTATION_PATTERN ищет @NotNull, @Valid, @JsonProperty и т.д. по всему тексту patch (включая строки с -, то есть удалённые строки, и контекстные строки). Кроме того, под DTO_OR_POJO_FILENAME_PATTERN (*(Dto|Pojo|Vo|Record).java$) не попадают файлы *Request.java и *Response.java, хотя они упомянуты в описании FT-04 (docs/02-system-requirements.md, строка 24».
+  - *Правка 5:*
+    1) В `README.md` основными командами сделаны универсальные `./gradlew test javadoc fatJar` и `java -jar build/libs/pr-review-agent-1.0.0-all.jar ...`, а Windows-примеры для PowerShell/CMD убраны под спойлер `<details>` с использованием универсального `$env:JAVA_HOME\bin\java.exe` / `%JAVA_HOME%\bin\java.exe`.
+    2) В `DiffPreparer` шаблон `DTO_OR_POJO_FILENAME_PATTERN` расширен до `(?i).*(Dto|Pojo|Vo|Record|Request|Response)\\.java$`, а в `isTrivialDtoOrPojo` добавлен метод `extractAddedLines(patch)`, который фильтрует только добавленные строки (`+`, исключая `+++`), чтобы не срабатывать на удалённые (`-`) и контекстные строки диффа. Добавлены параметризованные тесты в `DiffPreparerTest`.
+- **Верификация:**
+  - Боевой и E2E `--dry-run` запуски `java -jar build/libs/pr-review-agent-1.0.0-all.jar` успешно протестированы человеком на `OlegMaksimov/pr-review-sandbox#1`, а также на `junit-team/junit5#4000` и `octocat/Hello-World#6` (`DRY_RUN_SUCCESS`, exit code `0`).
+  - Финальный прогон `./gradlew test javadoc fatJar` — **67 из 67 тестов `PASSED` (`BUILD SUCCESSFUL`)**.
+
+
 
 
 

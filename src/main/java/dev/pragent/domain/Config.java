@@ -1,7 +1,8 @@
 package dev.pragent.domain;
 
 import java.io.IOException;
-import java.io.InputStream;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
@@ -68,10 +69,10 @@ public record Config(
     /** Базовый адрес GitHub REST API по умолчанию. */
     public static final String DEFAULT_GITHUB_API_URL = "https://api.github.com";
 
-    /** Базовый адрес OpenAI-совместимого Chat Completions API по умолчанию. */
-    public static final String DEFAULT_LLM_API_URL = "https://api.openai.com/v1/chat/completions";
+    /** Базовый адрес OpenAI-совместимого Chat Completions API по умолчанию (тариф OpenCode Go). */
+    public static final String DEFAULT_LLM_API_URL = "https://opencode.ai/zen/go/v1/chat/completions";
 
-    /** Модель LLM по умолчанию (оптимальная по стоимости и скорости для потокового ревью PR). */
+    /** Модель LLM по умолчанию в тарифе OpenCode Go (оптимальная по стоимости: $0.10/1M in, $0.50/1M out). */
     public static final String DEFAULT_LLM_MODEL = "claude-haiku-5-5";
 
     /** Альтернативный пресет модели LLM (Gemini 4 Argon). */
@@ -262,8 +263,8 @@ public record Config(
         if (!Files.exists(path)) {
             throw new IllegalArgumentException("Файл конфигурации/секретов не найден: " + path);
         }
-        try (InputStream in = Files.newInputStream(path)) {
-            props.load(in);
+        try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+            props.load(reader);
             return props;
         } catch (IOException e) {
             throw new IllegalArgumentException("Не удалось прочитать файл: " + path, e);

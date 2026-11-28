@@ -132,17 +132,27 @@ class DiffPreparerTest {
     }
 
     private static Stream<Arguments> trivialJavaFilesSource() {
+        String dtoWithDeletedAnnotationOnly = """
+                @@ -1,6 +1,5 @@
+                 public class UserRequest {
+                -    @NotNull
+                     private String username;
+                +    private String nickname;
+                 }
+                """;
         return Stream.of(
                 Arguments.of("src/main/java/dev/pragent/mapper/UserMapperImpl.java", TestFixtures.GENERATED_MAPPER_PATCH, PreparedDiff.SkipReason.GENERATED_CODE),
-                Arguments.of("src/main/java/dev/pragent/dto/UserDto.java", TestFixtures.TRIVIAL_DTO_PATCH, PreparedDiff.SkipReason.TRIVIAL_DTO_OR_POJO)
+                Arguments.of("src/main/java/dev/pragent/dto/UserDto.java", TestFixtures.TRIVIAL_DTO_PATCH, PreparedDiff.SkipReason.TRIVIAL_DTO_OR_POJO),
+                Arguments.of("src/main/java/dev/pragent/dto/UserRequest.java", dtoWithDeletedAnnotationOnly, PreparedDiff.SkipReason.TRIVIAL_DTO_OR_POJO),
+                Arguments.of("src/main/java/dev/pragent/dto/UserResponse.java", TestFixtures.TRIVIAL_DTO_PATCH, PreparedDiff.SkipReason.TRIVIAL_DTO_OR_POJO)
         );
     }
 
     private static Stream<Arguments> annotatedDtoSource() {
         return Stream.of(
                 Arguments.of("src/main/java/dev/pragent/dto/OrderDto.java", "@NotNull"),
-                Arguments.of("src/main/java/dev/pragent/dto/UserRequestDto.java", "@Valid"),
-                Arguments.of("src/main/java/dev/pragent/dto/PayloadDto.java", "@JsonProperty(\"order_code\")"),
+                Arguments.of("src/main/java/dev/pragent/dto/CreateUserRequest.java", "@Valid"),
+                Arguments.of("src/main/java/dev/pragent/dto/OrderResponse.java", "@JsonProperty(\"order_code\")"),
                 Arguments.of("src/main/java/dev/pragent/model/PaymentPojo.java", "@Entity"),
                 Arguments.of("src/main/java/dev/pragent/dto/TransactionalDto.java", "@Transactional")
         );

@@ -9,3 +9,4 @@ out/
 !gradle/wrapper/gradle-wrapper.jar
 *.log
 .DS_Store
+config/vault-secrets.properties

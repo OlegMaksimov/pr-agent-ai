@@ -61,7 +61,7 @@ public class DiffPreparer {
     );
 
     private static final Pattern DTO_OR_POJO_FILENAME_PATTERN = Pattern.compile(
-            "(?i).*(Dto|Pojo|Vo|Record)\\.java$"
+            "(?i).*(Dto|Pojo|Vo|Record|Request|Response)\\.java$"
     );
 
     private static final Pattern LOGIC_EXPANDING_ANNOTATION_PATTERN = Pattern.compile(
@@ -224,8 +224,9 @@ public class DiffPreparer {
     }
 
     /**
-     * Проверяет, является ли файл простым {@code POJO / DTO} без бизнес-логики и без аннотаций,
+     * Проверяет, является ли файл простым {@code POJO / DTO / Request / Response} без бизнес-логики и без аннотаций,
      * влияющих на поведение, валидацию, сериализацию или работу с БД (FT-04).
+     * Анализ проводится только по добавленным в PR строкам ({@code +}), исключая удалённые ({@code -}) и контекстные строки.
      *
      * @param normalizedPath нормализованный путь к файлу
      * @param patch          текст патча файла
@@ -235,10 +236,28 @@ public class DiffPreparer {
         if (!DTO_OR_POJO_FILENAME_PATTERN.matcher(normalizedPath).matches()) {
             return false;
         }
-        if (LOGIC_EXPANDING_ANNOTATION_PATTERN.matcher(patch).find()) {
+        String addedCodeOnly = extractAddedLines(patch);
+        if (LOGIC_EXPANDING_ANNOTATION_PATTERN.matcher(addedCodeOnly).find()) {
             return false;
         }
-        return !BUSINESS_LOGIC_CONTROL_FLOW_PATTERN.matcher(patch).find();
+        return !BUSINESS_LOGIC_CONTROL_FLOW_PATTERN.matcher(addedCodeOnly).find();
+    }
+
+    /**
+     * Извлекает из unified diff патча только добавленные строки кода (начинающиеся с {@code '+'}, кроме заголовка {@code '+++'}),
+     * чтобы не реагировать на удалённые ({@code '-'}) и неизменённые контекстные строки.
+     *
+     * @param patch исходный unified diff патч
+     * @return текст только добавленных строк
+     */
+    private static String extractAddedLines(String patch) {
+        if (patch == null || patch.isEmpty()) {
+            return "";
+        }
+        return patch.lines()
+                .filter(line -> line.startsWith("+") && !line.startsWith("+++"))
+                .reduce((a, b) -> a + "\n" + b)
+                .orElse("");
     }
 
     /**

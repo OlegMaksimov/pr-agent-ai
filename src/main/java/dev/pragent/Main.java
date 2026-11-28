@@ -42,7 +42,12 @@ public class Main {
      * @param args аргументы командной строки (например, {@code --repo owner/name --pr 42 --dry-run})
      */
     public static void main(String[] args) {
-        int exitCode = execute(args, System.getenv(), System.out, System.err);
+        java.nio.charset.Charset consoleCharset = System.console() != null
+                ? System.console().charset()
+                : StandardCharsets.UTF_8;
+        PrintStream consoleOut = new PrintStream(System.out, true, consoleCharset);
+        PrintStream consoleErr = new PrintStream(System.err, true, consoleCharset);
+        int exitCode = execute(args, System.getenv(), consoleOut, consoleErr);
         if (exitCode != 0) {
             System.exit(exitCode);
         }

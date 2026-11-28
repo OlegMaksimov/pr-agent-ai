@@ -15,6 +15,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * Инфраструктурный HTTP-адаптер порта {@link LlmClient} для любого OpenAI-совместимого API
@@ -47,6 +48,7 @@ public class OpenAiCompatibleLlmClient implements LlmClient {
     private final String model;
     private final int maxRetries;
     private final long retryBackoffMillis;
+    private final String sessionId;
 
     /**
      * Создаёт клиент к OpenAI-совместимому API со стандартными настройками таймаутов и ретраев.
@@ -91,6 +93,10 @@ public class OpenAiCompatibleLlmClient implements LlmClient {
         this.model = model.trim();
         this.maxRetries = Math.max(0, maxRetries);
         this.retryBackoffMillis = Math.max(0L, retryBackoffMillis);
+        String envSession = System.getenv("OPENCODE_SESSION_ID");
+        this.sessionId = (envSession != null && !envSession.isBlank())
+                ? envSession.trim()
+                : "ses_" + UUID.randomUUID().toString().replace("-", "");
     }
 
     @Override
@@ -154,6 +160,8 @@ public class OpenAiCompatibleLlmClient implements LlmClient {
                     .timeout(REQUEST_TIMEOUT)
                     .header("Content-Type", "application/json; charset=UTF-8")
                     .header("Accept", "application/json")
+                    .header("User-Agent", "opencode")
+                    .header("x-opencode-session", sessionId)
                     .POST(HttpRequest.BodyPublishers.ofString(jsonPayload, StandardCharsets.UTF_8));
 
             if (!apiKey.isEmpty()) {

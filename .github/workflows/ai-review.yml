@@ -1,0 +1,44 @@
+name: AI Pull Request Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, review_requested]
+
+# Минимально необходимые права для безопасности (Zero Code Execution, NFT-02)
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  ai-review:
+    name: Automated AI PR Review
+    runs-on: ubuntu-latest
+    # Пропускаем черновые PR ещё на уровне раннера (и дублируем проверку в ядре по FT-02)
+    if: github.event.pull_request.draft == false
+
+    steps:
+      - name: Checkout PR Review Agent
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 24
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '24'
+          cache: 'gradle'
+
+      - name: Build Executable Fat-Jar
+        run: ./gradlew fatJar --no-daemon
+
+      - name: Run AI PR Review Agent
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          LLM_API_URL: ${{ vars.LLM_API_URL || 'https://opencode.ai/zen/go/v1/chat/completions' }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_MODEL: ${{ vars.LLM_MODEL || 'claude-haiku-5-5' }}
+        run: |
+          java -Dfile.encoding=UTF-8 \
+            -jar build/libs/pr-review-agent-1.0.0-all.jar \
+            --config config/pr-agent.properties
